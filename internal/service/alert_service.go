@@ -21,7 +21,7 @@ type AlertService interface {
 	ListRules() ([]model.AlertRule, error)
 	UpdateRule(rule *model.AlertRule) error
 	DeleteRule(id string) error
-	ListEvents() ([]model.AlertEvent, error)
+	ListEvents(q model.EventQuery) ([]model.AlertEvent, error)
 }
 
 type alertService struct {
@@ -103,6 +103,20 @@ func (s *alertService) DeleteRule(id string) error {
 	return nil
 }
 
-func (s *alertService) ListEvents() ([]model.AlertEvent, error) {
-	return s.repo.ListEvents()
+//	func (s *alertService) ListEvents() ([]model.AlertEvent, error) {
+//		return s.repo.ListEvents()
+//	}
+//
+// offset
+func (s *alertService) ListEvents(q model.EventQuery) ([]model.AlertEvent, error) {
+	if q.Limit <= 0 {
+		q.Limit = 20
+	}
+	if q.Limit > 100 {
+		q.Limit = 100 // 防止客户端一次拉太多
+	}
+	if q.Offset < 0 {
+		return nil, fmt.Errorf("%w: offset must not be negative", ErrInvalidInput)
+	}
+	return s.repo.ListEvents(q)
 }

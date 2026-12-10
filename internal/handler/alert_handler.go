@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -102,8 +103,27 @@ func (h *AlertHandler) DeleteRule(c *gin.Context) {
 }
 
 // GET /api/v1/events
+//
+//	func (h *AlertHandler) ListEvents(c *gin.Context) {
+//		events, err := h.svc.ListEvents()
+//		if err != nil {
+//			h.handleError(c, err)
+//			return
+//		}
+//		c.JSON(http.StatusOK, model.SuccessResponse(events))
+//	}
+//
+// GET /api/v1/events?rule_id=&cluster_id=&limit=20&offset=0
 func (h *AlertHandler) ListEvents(c *gin.Context) {
-	events, err := h.svc.ListEvents()
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+
+	events, err := h.svc.ListEvents(model.EventQuery{
+		RuleID:    c.Query("rule_id"),
+		ClusterID: c.Query("cluster_id"),
+		Limit:     limit,
+		Offset:    offset,
+	})
 	if err != nil {
 		h.handleError(c, err)
 		return

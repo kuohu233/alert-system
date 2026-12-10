@@ -19,7 +19,8 @@ type AlertRepository interface {
 	DeleteRule(id string) error
 
 	CreateEvent(event *model.AlertEvent) error
-	ListEvents() ([]model.AlertEvent, error)
+	//	ListEvents() ([]model.AlertEvent, error)
+	ListEvents(q model.EventQuery) ([]model.AlertEvent, error) // offset
 }
 
 // postgresAlertRepository 是真正的实现
@@ -180,13 +181,16 @@ func (r *postgresAlertRepository) CreateEvent(event *model.AlertEvent) error {
 	return nil
 }
 
-func (r *postgresAlertRepository) ListEvents() ([]model.AlertEvent, error) {
+func (r *postgresAlertRepository) ListEvents(q model.EventQuery) ([]model.AlertEvent, error) {
 	query := `
 		SELECT id, rule_id, cluster_id, metric_type, metric_value, threshold, status, fired_at, resolved_at
 		FROM alert_events
-		ORDER BY fired_at DESC`
+		WHERE ($1 = '' OR rule_id = $1)
+		  AND ($2 = '' OR cluster_id = $2)
+		ORDER BY fired_at DESC
+		LIMIT $3 OFFSET $4`
 
-	rows, err := r.db.Query(query)
+	rows, err := r.db.Query(query, q.RuleID, q.ClusterID, q.Limit, q.Offset)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list alert events: %w", err)
 	}
