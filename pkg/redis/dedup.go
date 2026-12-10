@@ -19,3 +19,7 @@ func NewDeduplicator(client *goredis.Client) *Deduplicator {
 func (d *Deduplicator) TryAcquire(ctx context.Context, key string, ttl time.Duration) (bool, error) {
 	return d.client.SetNX(ctx, key, 1, ttl).Result()
 }
+
+func (d *Deduplicator) Release(ctx context.Context, key string) error {
+	return d.client.Del(ctx, key).Err()
+}

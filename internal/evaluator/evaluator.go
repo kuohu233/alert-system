@@ -21,6 +21,7 @@ type MetricSource interface {
 
 type Deduplicator interface {
 	TryAcquire(ctx context.Context, key string, ttl time.Duration) (bool, error)
+	Release(ctx context.Context, key string) error
 }
 
 type Publisher interface {
@@ -35,6 +36,7 @@ type Evaluator struct {
 	interval    time.Duration
 	dedupTTL    time.Duration
 	breachStart map[string]time.Time // ruleID -> 开始持续超阈值的时间
+	firing      map[string]bool      // ruleID -> 是否已发出 firing
 }
 
 func New(rules RuleLister, metrics MetricSource, dedup Deduplicator,
@@ -43,6 +45,7 @@ func New(rules RuleLister, metrics MetricSource, dedup Deduplicator,
 		rules: rules, metrics: metrics, dedup: dedup, publisher: publisher,
 		interval: interval, dedupTTL: dedupTTL,
 		breachStart: make(map[string]time.Time),
+		firing:      make(map[string]bool),
 	}
 }
 
@@ -82,6 +85,9 @@ func (e *Evaluator) evaluate(ctx context.Context) {
 
 		if value <= rule.Threshold {
 			delete(e.breachStart, rule.ID) // 恢复正常，重置持续时间
+			if e.firing[rule.ID] {
+				e.resolve(ctx, rule, value)
+			}
 			continue
 		}
 
@@ -122,6 +128,31 @@ func (e *Evaluator) fire(ctx context.Context, rule model.AlertRule, value float6
 		log.Printf("evaluator: send alert failed for rule %s: %v", rule.ID, err)
 		return
 	}
+	e.firing[rule.ID] = true
 	log.Printf("alert fired: rule=%s cluster=%s value=%.2f threshold=%.2f",
 		rule.ID, rule.ClusterID, value, rule.Threshold)
+}
+
+func (e *Evaluator) resolve(ctx context.Context, rule model.AlertRule, value float64) {
+	now := time.Now()
+	event := &model.AlertEvent{
+		ID:          uuid.NewString(),
+		RuleID:      rule.ID,
+		ClusterID:   rule.ClusterID,
+		MetricType:  rule.MetricType,
+		MetricValue: value,
+		Threshold:   rule.Threshold,
+		Status:      "resolved",
+		FiredAt:     now,
+		ResolvedAt:  &now,
+	}
+	if err := e.publisher.SendAlert(ctx, event); err != nil {
+		log.Printf("evaluator: send resolved failed for rule %s: %v", rule.ID, err)
+		return // 保留 firing 状态，下一轮重试
+	}
+	delete(e.firing, rule.ID)
+	if err := e.dedup.Release(ctx, "alert:sent:"+rule.ID); err != nil {
+		log.Printf("evaluator: release dedup failed for rule %s: %v", rule.ID, err)
+	}
+	log.Printf("alert resolved: rule=%s cluster=%s value=%.2f", rule.ID, rule.ClusterID, value)
 }

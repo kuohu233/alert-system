@@ -19,6 +19,7 @@ type AlertRepository interface {
 	DeleteRule(id string) error
 
 	CreateEvent(event *model.AlertEvent) error
+	ResolveEvent(ruleID string, resolvedAt time.Time) error // ← 新增
 	//	ListEvents() ([]model.AlertEvent, error)
 	ListEvents(q model.EventQuery) ([]model.AlertEvent, error) // offset
 }
@@ -177,6 +178,17 @@ func (r *postgresAlertRepository) CreateEvent(event *model.AlertEvent) error {
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create alert event: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresAlertRepository) ResolveEvent(ruleID string, resolvedAt time.Time) error {
+	_, err := r.db.Exec(`
+		UPDATE alert_events
+		SET status = 'resolved', resolved_at = $2
+		WHERE rule_id = $1 AND status = 'firing'`, ruleID, resolvedAt)
+	if err != nil {
+		return fmt.Errorf("failed to resolve alert event: %w", err)
 	}
 	return nil
 }

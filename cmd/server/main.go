@@ -59,6 +59,13 @@ func main() {
 	defer stop()
 
 	go consumer.Start(ctx, func(ctx context.Context, event *model.AlertEvent) error {
+		if event.Status == "resolved" {
+			resolvedAt := time.Now()
+			if event.ResolvedAt != nil {
+				resolvedAt = *event.ResolvedAt
+			}
+			return repo.ResolveEvent(event.RuleID, resolvedAt)
+		}
 		log.Printf("received alert event: %s cluster=%s value=%.2f", event.ID, event.ClusterID, event.MetricValue)
 		return repo.CreateEvent(event)
 	})
